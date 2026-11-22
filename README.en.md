@@ -6,6 +6,8 @@
 
 <p align="center"><a href="README.md">简体中文</a> | <b>English</b></p>
 
+<p align="center"><a href="https://immerse-schedule.vercel.app">Website</a> · <a href="https://github.com/debugzhao/immerse-website">Website source</a></p>
+
 > Plan your day with the lightest touch. Focus with the strongest pull.
 
 A macOS calendar app for scheduling and deep focus: manage your events on a calendar, hit **Start** to begin a focus timer and turn on Do Not Disturb, and get notified when time is up.

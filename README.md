@@ -6,6 +6,8 @@
 
 <p align="center"><b>简体中文</b> | <a href="README.en.md">English</a></p>
 
+<p align="center"><a href="https://immerse-schedule.vercel.app">官网</a> · <a href="https://github.com/debugzhao/immerse-website">官网源码</a></p>
+
 > 用最轻的方式安排日程，用最强的方式进入专注。
 
 一款 macOS 日程管理 App：以日历的形式管理日程，点击「开始」就自动计时、开启勿扰，时间到了再提醒你。
