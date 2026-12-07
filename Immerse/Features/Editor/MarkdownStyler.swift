@@ -365,9 +365,11 @@ enum MarkdownStyler {
             ], range: paragraphRange(of: range, in: storage))
 
         case .done:
+            // secondaryLabel, not tertiary: tertiary washes out on the editor's translucent background
             storage.addAttributes([
                 .strikethroughStyle: NSUnderlineStyle.single.rawValue,
-                .foregroundColor: NSColor.tertiaryLabelColor,
+                .strikethroughColor: NSColor.secondaryLabelColor,
+                .foregroundColor: NSColor.secondaryLabelColor,
             ], range: range)
 
         case .link(let url), .mention(let url):
