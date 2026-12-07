@@ -75,7 +75,9 @@ struct ToolboxTests {
             let required = tool["input_schema"]?["required"]?.array?.count ?? -1
             #expect(required == (try? JSONDecoder().decode([String: JSONValue].self, from: Data(properties.utf8)))?.count)
         }
-        #expect(AgentToolbox.definitions.compactMap { $0["name"]?.string }.contains("propose_plan"))
+        // Bound first: Swift Testing in Xcode 26 mis-expands `?.` inside a closure in #expect
+        let names = AgentToolbox.definitions.compactMap { $0["name"]?.string }
+        #expect(names.contains("propose_plan"))
         // The write tools the user controls are never offered to the model
         #expect(!AgentToolbox.definitions.contains { ["apply_plan", "start_focus"].contains($0["name"]?.string ?? "") })
     }

@@ -4,7 +4,7 @@
 # Keys are passed to the app (see AppModel.applyScreenshotScene). Uses the booted simulator.
 set -euo pipefail
 OUT=$1; shift
-export DEVELOPER_DIR=${DEVELOPER_DIR:-/Users/tyson/Downloads/Xcode.app/Contents/Developer}
+source "$(dirname "$0")/find-xcode.sh"
 xcrun simctl terminate booted com.debugzhao.immerse >/dev/null 2>&1 || true
 ENVS=(SIMCTL_CHILD_IMMERSE_SNAPSHOT=1)
 for pair in "$@"; do ENVS+=("SIMCTL_CHILD_$pair"); done

@@ -6,11 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-if ! xcodebuild -version >/dev/null 2>&1; then
-  XCODE_APP=$(mdfind "kMDItemCFBundleIdentifier == 'com.apple.dt.Xcode'" | head -1)
-  [[ -n "$XCODE_APP" ]] || { echo "❌ Xcode not found" >&2; exit 1; }
-  export DEVELOPER_DIR="$XCODE_APP/Contents/Developer"
-fi
+source "$(dirname "$0")/find-xcode.sh"
 DEV_DIR="${DEVELOPER_DIR:-$(xcode-select -p)}"
 
 echo "▶ ImmerseKit tests (macOS)"

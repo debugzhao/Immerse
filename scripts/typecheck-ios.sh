@@ -5,10 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-if ! xcodebuild -version >/dev/null 2>&1; then
-  XCODE_APP=$(mdfind "kMDItemCFBundleIdentifier == 'com.apple.dt.Xcode'" | head -1)
-  export DEVELOPER_DIR="$XCODE_APP/Contents/Developer"
-fi
+source "$(dirname "$0")/find-xcode.sh"
 
 SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
 TRIPLE=arm64-apple-ios17.0-simulator
