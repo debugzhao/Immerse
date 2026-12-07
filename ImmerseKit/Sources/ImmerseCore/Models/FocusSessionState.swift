@@ -34,6 +34,9 @@ public struct FocusSessionState: Equatable, Sendable {
     public var plannedSeconds: Int
     public var pausedSeconds: Int = 0
     public var pausedAt: Date?
+    /// The device that started the session; only that device sends its notifications and toggles Do Not Disturb.
+    /// nil for sessions saved before sync existed: treated as owned by whichever device sees them.
+    public var deviceID: String?
 
     public var isPaused: Bool { pausedAt != nil }
 

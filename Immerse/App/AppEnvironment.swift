@@ -19,6 +19,7 @@ final class AppEnvironment {
     private var powerMonitor: PowerMonitor?
     /// Dedupes and refreshes after CloudKit sync; nil for tests / screenshots
     private var syncMonitor: SyncMonitor?
+    let cloudSync = CloudSyncStatus(containerID: PersistenceController.isEphemeral ? nil : PersistenceController.configuredCloudKitContainer)
 
     /// - Parameter isEphemeral: tests / screenshots: no system notifications, no toggling of the real Do Not Disturb
     init(repository: TaskRepository, focusRepository: FocusSessionRepository,
@@ -28,12 +29,17 @@ final class AppEnvironment {
         settings = SettingsStore(defaults: isEphemeral ? UserDefaults(suiteName: "immerse.ephemeral") ?? .standard : .standard)
         notifications = NotificationService(isSilenced: isEphemeral)
         notifications.installMacHooks()
+        // Shared settings follow iCloud once sync is configured (the key-value entitlement ships with CloudKit's)
+        if !isEphemeral, PersistenceController.configuredCloudKitContainer != nil {
+            settings.attachCloud(NSUbiquitousKeyValueStore.default)
+        }
         shortcutsDND = ShortcutsDoNotDisturbService(settings: settings)
         let dnd: DoNotDisturbServicing = isEphemeral ? NoopDoNotDisturbService() : shortcutsDND
         let settings = self.settings
         focusEngine = FocusEngine(taskStore: taskStore, repository: focusRepository,
                                   notifier: notifications, dnd: dnd,
-                                  progressMilestones: { settings.progressMilestones })
+                                  progressMilestones: { settings.progressMilestones },
+                                  deviceID: isEphemeral ? nil : DeviceIdentity.current())
         clockTimer = ClockTimerService(settings: settings)
         updateChecker = UpdateChecker(defaults: isEphemeral ? UserDefaults(suiteName: "immerse.ephemeral") ?? .standard : .standard)
         dailyReview = DailyReviewScheduler(
@@ -64,6 +70,8 @@ final class AppEnvironment {
             }
         }
         powerMonitor = PowerMonitor { [focusEngine, dailyReview, autoFocus] in
+            // Another device may have ended or changed the session while this Mac slept
+            focusEngine.syncWithStore()
             focusEngine.tick()
             dailyReview.reschedule()
             // Catch up an event that began while the Mac was asleep
@@ -73,8 +81,10 @@ final class AppEnvironment {
             syncMonitor = SyncMonitor(repository: syncRepository) { [taskStore, focusEngine] in
                 taskStore.reloadFromStore()
                 focusEngine.reloadRecords()
+                focusEngine.syncWithStore()
             }
             syncMonitor?.start()
+            cloudSync.start()
         }
         // Restore first: an event whose session survived a relaunch must not be started a second time
         focusEngine.restore()

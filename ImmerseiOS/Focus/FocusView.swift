@@ -36,6 +36,11 @@ struct ActiveFocusPanel: View {
                 .font(.title2.weight(.semibold))
                 .multilineTextAlignment(.center)
                 .padding(.horizontal)
+            if focusEngine.isRemoteSession {
+                Label("在另一台设备上开始，提醒由那台设备发出", systemImage: "laptopcomputer.and.iphone")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
             ZStack {
                 ProgressRing(fraction: focusEngine.progress, color: Palette.brand, lineWidth: 14)
                 VStack(spacing: 6) {

@@ -19,6 +19,8 @@ public final class FocusSession {
     public var pausedAt: Date?
     /// completed / finishedEarly / abandoned
     public var endReasonRaw: String?
+    /// `DeviceIdentity` of the device that started the session (nil for sessions from before sync)
+    public var deviceID: String?
 
     public init(id: UUID, task: TaskItem?, taskTitle: String, startedAt: Date, plannedSeconds: Int) {
         self.id = id

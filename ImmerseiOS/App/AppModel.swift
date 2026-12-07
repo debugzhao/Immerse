@@ -25,6 +25,7 @@ final class AppModel {
     private let dailyReview: DailyReviewScheduler
     private let autoFocus: AutoFocusScheduler?
     private var syncMonitor: SyncMonitor?
+    let cloudSync = CloudSyncStatus(containerID: PersistenceController.isEphemeral ? nil : PersistenceController.configuredCloudKitContainer)
 
     /// The App Group shared with the widget and App Intents
     static let appGroup = "group.com.debugzhao.immerse"
@@ -54,9 +55,14 @@ final class AppModel {
         taskStore = TaskStore(repository: repository)
         settings = SettingsStore(defaults: isEphemeral ? UserDefaults(suiteName: "immerse.ephemeral") ?? .standard : .standard)
         notifications = NotificationService(isSilenced: isEphemeral)
+        // Shared settings follow iCloud once sync is configured (the key-value entitlement ships with CloudKit's)
+        if !isEphemeral, PersistenceController.configuredCloudKitContainer != nil {
+            settings.attachCloud(NSUbiquitousKeyValueStore.default)
+        }
         let settings = self.settings
         focusEngine = FocusEngine(taskStore: taskStore, repository: focusRepository, notifier: notifications,
-                                  dnd: NoopDoNotDisturbService(), progressMilestones: { settings.progressMilestones })
+                                  dnd: NoopDoNotDisturbService(), progressMilestones: { settings.progressMilestones },
+                                  deviceID: isEphemeral ? nil : DeviceIdentity.current())
         schedule = ScheduleState(calendar: calendar)
         dailyReview = DailyReviewScheduler(
             taskStore: taskStore, settings: settings, notifications: notifications, calendar: calendar,
@@ -93,8 +99,10 @@ final class AppModel {
             syncMonitor = SyncMonitor(repository: repository) { [taskStore, focusEngine] in
                 taskStore.reloadFromStore()
                 focusEngine.reloadRecords()
+                focusEngine.syncWithStore()
             }
             syncMonitor?.start()
+            cloudSync.start()
         }
         focusEngine.restore()
         dailyReview.start()
@@ -153,6 +161,8 @@ final class AppModel {
     func didBecomeActive() {
         // A widget or App Intent may have written the shared store while the app was in the background
         taskStore.reloadFromStore()
+        // A widget, an App Intent or another device may have started, changed or ended a session meanwhile
+        focusEngine.syncWithStore()
         focusEngine.tick()
         dailyReview.reschedule()
         autoFocus?.evaluate()

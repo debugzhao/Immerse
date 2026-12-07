@@ -87,5 +87,6 @@ extension View {
             .environment(environment.clockTimer)
             .environment(environment.notifications)
             .environment(environment.updateChecker)
+            .environment(environment.cloudSync)
     }
 }

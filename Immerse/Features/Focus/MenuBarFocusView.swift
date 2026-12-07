@@ -115,6 +115,11 @@ struct FocusControlPanel: View {
                     .font(style == .compact ? .system(size: 15, weight: .semibold) : .system(size: 28, weight: .semibold))
                     .multilineTextAlignment(style == .compact ? .leading : .center)
                     .lineLimit(3)
+                if engine.isRemoteSession {
+                    Label("在另一台设备上开始，提醒和勿扰由那台设备处理", systemImage: "laptopcomputer.and.iphone")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
 
                 Text(engine.phase == .timeUp ? "时间到" : DurationText.countdown(session.remaining(at: engine.now)))
                     .font(.system(size: style == .compact ? 44 : 120, weight: .light, design: .rounded))

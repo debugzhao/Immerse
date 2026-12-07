@@ -35,6 +35,8 @@ public final class FocusEngine {
     @ObservationIgnored private let notifier: FocusNotifying
     @ObservationIgnored private let dnd: DoNotDisturbServicing
     @ObservationIgnored private let clock: () -> Date
+    /// This device's `DeviceIdentity`; nil (tests, single-device setups) treats every session as local
+    @ObservationIgnored private let deviceID: String?
     /// Progress reminder percentages (global setting, e.g. [50, 80])
     @ObservationIgnored private let progressMilestones: () -> [Int]
     /// Progress points already reminded for this session; not repeated after extending
@@ -58,13 +60,14 @@ public final class FocusEngine {
 
     public init(taskStore: TaskStore, repository: FocusSessionRepository, notifier: FocusNotifying,
          dnd: DoNotDisturbServicing, clock: @escaping () -> Date = { .now },
-         progressMilestones: @escaping () -> [Int] = { [] }) {
+         progressMilestones: @escaping () -> [Int] = { [] }, deviceID: String? = nil) {
         self.taskStore = taskStore
         self.repository = repository
         self.notifier = notifier
         self.dnd = dnd
         self.clock = clock
         self.progressMilestones = progressMilestones
+        self.deviceID = deviceID
         self.now = clock()
     }
 
@@ -77,6 +80,14 @@ public final class FocusEngine {
     public var remainingText: String { DurationText.countdown(remaining) }
 
     public func isFocusing(on taskID: UUID) -> Bool { session?.taskID == taskID }
+
+    /// The session was started on another device: it shows here, but its reminders and Do Not Disturb belong there
+    public var isRemoteSession: Bool { session.map { !owns($0) } ?? false }
+
+    private func owns(_ state: FocusSessionState) -> Bool {
+        guard let deviceID, let owner = state.deviceID else { return true }
+        return owner == deviceID
+    }
 
     /// Finished focus records that overlap with interval
     public func records(in interval: DateInterval) -> [FocusRecord] {
@@ -124,7 +135,8 @@ public final class FocusEngine {
     public func start(_ task: TaskSnapshot, plannedSeconds: Int? = nil) {
         let startedAt = clock()
         let state = FocusSessionState(taskID: task.id, taskTitle: task.displayTitle,
-                                      startedAt: startedAt, plannedSeconds: plannedSeconds ?? task.focusMinutes * 60)
+                                      startedAt: startedAt, plannedSeconds: plannedSeconds ?? task.focusMinutes * 60,
+                                      deviceID: deviceID)
         guard persist(state) else { return }
         session = state
         phase = .running
@@ -188,7 +200,7 @@ public final class FocusEngine {
             timeUpAt = nil
             phase = .running
             now = current
-            setDoNotDisturb(true)
+            if owns(state) { setDoNotDisturb(true) }
             beginTicking()
         }
         session = state
@@ -275,6 +287,8 @@ public final class FocusEngine {
         notifier.cancelProgress()
         timeUpAt = min(moment, clock())
         stopTicking()
+        // The owning device rings; this one just shows that time is up
+        guard owns(session) else { return }
         let title = session.taskTitle
         // Must turn off Do Not Disturb before notifying, otherwise the notification itself would be silenced
         Task {
@@ -324,18 +338,80 @@ public final class FocusEngine {
             if dnd.isActivatedByApp { setDoNotDisturb(false) }
             return
         }
+        adopt(state)
+    }
+
+    /// Catches up with the store after another device (via CloudKit) or another process (a widget, an App Intent)
+    /// started, paused, extended or ended a session. Idempotent: a store that matches the engine changes nothing.
+    public func syncWithStore() {
+        let stored: FocusSessionState?
+        do {
+            stored = try repository.activeSession()
+        } catch {
+            logger.error("读取进行中的专注失败：\(error.localizedDescription, privacy: .public)")
+            return
+        }
+        switch (session, stored) {
+        case (nil, nil):
+            return
+        case (.some, nil):
+            // Ended elsewhere: its record is already written there
+            dropSession()
+        case (nil, .some(let remote)):
+            adopt(remote)
+        case (.some(let local), .some(let remote)):
+            if local.id != remote.id {
+                dropSession()
+                adopt(remote)
+            } else if local != remote {
+                adopt(remote)
+            }
+        }
+    }
+
+    /// Takes over a session read from the store and derives the phase from its timestamps
+    private func adopt(_ state: FocusSessionState) {
+        if session?.id != state.id {
+            notifiedMilestones = []
+            extensionCount = 0
+            timeUpAt = nil
+        }
+        // Already showing "time up" and nothing that matters changed: stay put rather than ring again
+        if phase == .timeUp, session?.id == state.id, state.plannedSeconds == session?.plannedSeconds {
+            session = state
+            return
+        }
         session = state
         now = clock()
         if state.isPaused {
             phase = .paused
+            stopTicking()
+            notifier.cancelBackup()
+            notifier.cancelProgress()
         } else if state.remaining(at: now) <= 0 {
             phase = .running
             handleTimeUp(at: state.plannedEnd)
         } else {
             phase = .running
+            timeUpAt = nil
             rescheduleBackup()
             beginTicking()
         }
+    }
+
+    /// Forgets the current session without writing a record (another device already ended it)
+    private func dropSession() {
+        session = nil
+        phase = .idle
+        timeUpAt = nil
+        isImmersivePresented = false
+        stopTicking()
+        notifier.cancelBackup()
+        notifier.cancelProgress()
+        if dnd.isActivatedByApp { setDoNotDisturb(false) }
+        notifiedMilestones = []
+        extensionCount = 0
+        recordsRevision += 1
     }
 
     // MARK: - Notification actions
@@ -355,7 +431,7 @@ public final class FocusEngine {
         notifier.cancelBackup()
         notifier.cancelProgress()
         let current = clock()
-        guard phase == .running, let session, let end = session.expectedEnd(at: current) else { return }
+        guard phase == .running, let session, owns(session), let end = session.expectedEnd(at: current) else { return }
         notifier.scheduleBackup(at: end, title: session.taskTitle)
 
         var reminders: [FocusProgressReminder] = []

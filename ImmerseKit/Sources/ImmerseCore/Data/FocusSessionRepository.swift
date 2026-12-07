@@ -38,6 +38,17 @@ public final class InMemoryFocusSessionRepository: FocusSessionRepository {
     public func records(in interval: DateInterval) throws -> [FocusRecord] {
         finished.filter { $0.startedAt < interval.end && $0.endedAt > interval.start }
     }
+
+    /// Tests: another device changed the store (`nil` ends the active session there)
+    func simulateRemote(active state: FocusSessionState?, endedAt: Date = .now) {
+        if state == nil, let previous = active {
+            finished.append(FocusRecord(
+                id: previous.id, taskID: previous.taskID, taskTitle: previous.taskTitle,
+                startedAt: previous.startedAt, endedAt: endedAt,
+                focusedSeconds: Int(previous.elapsed(at: endedAt)), reason: .completed))
+        }
+        active = state
+    }
 }
 
 @MainActor
@@ -50,12 +61,10 @@ public final class SwiftDataFocusSessionRepository: FocusSessionRepository {
     }
 
     public func activeSession() throws -> FocusSessionState? {
-        var descriptor = FetchDescriptor<FocusSession>(
-            predicate: #Predicate { $0.endedAt == nil },
-            sortBy: [SortDescriptor(\.startedAt, order: .reverse)]
-        )
-        descriptor.fetchLimit = 1
-        guard let session = try context.fetch(descriptor).first else { return nil }
+        let descriptor = FetchDescriptor<FocusSession>(predicate: #Predicate { $0.endedAt == nil })
+        let open = try context.fetch(descriptor)
+        guard let session = Self.newestFirst(open).first else { return nil }
+        if open.count > 1 { try closeConcurrent(open, keeping: session) }
         guard let taskID = session.task?.id else {
             // The task being focused was deleted: this session can't be recovered, so end it as abandoned rather than leave it dangling forever
             session.endedAt = session.pausedAt ?? .now
@@ -66,8 +75,33 @@ public final class SwiftDataFocusSessionRepository: FocusSessionRepository {
         return FocusSessionState(
             id: session.id, taskID: taskID, taskTitle: session.task?.title ?? session.taskTitle,
             startedAt: session.startedAt, plannedSeconds: session.plannedSeconds,
-            pausedSeconds: session.pausedSeconds, pausedAt: session.pausedAt
+            pausedSeconds: session.pausedSeconds, pausedAt: session.pausedAt, deviceID: session.deviceID
         )
+    }
+
+    /// Newest first, ties broken by ID, so every device picks the same survivor
+    private static func newestFirst(_ sessions: [FocusSession]) -> [FocusSession] {
+        sessions.sorted { ($0.startedAt, $0.id.uuidString) > ($1.startedAt, $1.id.uuidString) }
+    }
+
+    /// Two devices started focusing while offline and sync brought both in: keep the newest, end the others as
+    /// abandoned at the moment it started. Every device computes the same values, so the writes converge.
+    private func closeConcurrent(_ open: [FocusSession], keeping survivor: FocusSession) throws {
+        for stale in open where stale.id != survivor.id {
+            let endedAt = max(survivor.startedAt, stale.startedAt)
+            if let pausedAt = stale.pausedAt, pausedAt < endedAt {
+                stale.pausedSeconds += Int(endedAt.timeIntervalSince(pausedAt))
+            }
+            stale.pausedAt = nil
+            stale.endedAt = endedAt
+            stale.endReasonRaw = FocusEndReason.abandoned.rawValue
+            // Its task is no longer being focused on; a goal's status never follows a single session
+            if let task = stale.task, task.id != survivor.task?.id,
+               task.kindRaw != TaskKind.goal.rawValue, task.statusRaw == TaskStatus.inProgress.rawValue {
+                task.statusRaw = TaskStatus.todo.rawValue
+            }
+        }
+        try context.save()
     }
 
     public func save(_ state: FocusSessionState) throws {
@@ -78,6 +112,8 @@ public final class SwiftDataFocusSessionRepository: FocusSessionRepository {
             session = FocusSession(id: state.id, task: try tasks.item(id: state.taskID),
                                    taskTitle: state.taskTitle, startedAt: state.startedAt,
                                    plannedSeconds: state.plannedSeconds)
+            // The owner is fixed at creation: pausing or extending from another device doesn't take it over
+            session.deviceID = state.deviceID
             context.insert(session)
         }
         session.taskTitle = state.taskTitle

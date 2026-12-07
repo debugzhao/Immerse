@@ -24,6 +24,7 @@ struct ImmerseiOSApp: App {
                 .environment(model.taskStore)
                 .environment(model.focusEngine)
                 .environment(model.settings)
+                .environment(model.cloudSync)
                 .environment(model.notifications)
                 .environment(model.schedule)
                 .environment(model.secretary)

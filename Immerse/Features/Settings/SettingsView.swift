@@ -165,6 +165,7 @@ private struct ReminderSettingsTab: View {
 
 private struct AboutTab: View {
     @Environment(UpdateChecker.self) private var updater
+    @Environment(CloudSyncStatus.self) private var cloudSync
 
     var body: some View {
         @Bindable var updater = updater
@@ -196,6 +197,11 @@ private struct AboutTab: View {
                 .disabled(updater.isChecking)
             }
             .font(.system(size: 12))
+
+            Label("iCloud 同步：\(cloudSync.summary)", systemImage: "icloud")
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .padding(.top, 6)
         }
         .frame(maxWidth: .infinity)
         .padding(32)

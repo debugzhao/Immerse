@@ -7,6 +7,7 @@ import UIKit
 struct SettingsView: View {
     @Environment(SettingsStore.self) private var settings
     @Environment(NotificationService.self) private var notifications
+    @Environment(CloudSyncStatus.self) private var cloudSync
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -14,6 +15,14 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 AISettingsSection()
+
+                Section {
+                    Label(cloudSync.summary, systemImage: cloudSync.state == .available ? "icloud" : "icloud.slash")
+                } header: {
+                    Text("iCloud 同步")
+                } footer: {
+                    Text("日程、专注记录和提醒设置在你登录同一 Apple ID 的 iPhone 和 Mac 之间同步")
+                }
 
                 Section {
                     switch notifications.permission {
